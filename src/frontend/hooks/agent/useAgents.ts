@@ -1,5 +1,8 @@
 import { useQueryClient, type UseQueryOptions } from '@tanstack/react-query';
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { hayalAgentDisplay } from '@/frontend/appShell/branding/agentBranding';
 
 import { useMutation, useQuery } from '@/frontend/data';
 import {
@@ -22,13 +25,17 @@ const EMPTY_AGENTS: readonly Agent[] = Object.freeze([]);
 type AgentListData = OffsetPaginationResponse<Agent>;
 
 export function useAgentsApi(options: { enabled?: boolean } = {}) {
+  const { t } = useTranslation();
   const query = useQuery('/agents', {
     enabled: options.enabled,
     query: { limit: AGENTS_MAX_LIMIT },
   });
 
+  const defaultName = t('agent.default.name');
+  const agents = useMemo(() => (query.data?.items ?? EMPTY_AGENTS).map((item) =>
+    hayalAgentDisplay(item, defaultName)), [query.data?.items, defaultName]);
   return {
-    agents: query.data?.items ?? EMPTY_AGENTS,
+    agents,
     total: query.data?.total ?? 0,
     isLoading: query.isLoading,
     error: query.error,
@@ -38,6 +45,7 @@ export function useAgentsApi(options: { enabled?: boolean } = {}) {
 }
 
 export function useAgentApiById(id: string | undefined, options?: Pick<UseQueryOptions, 'retry'>) {
+  const { t } = useTranslation();
   const enabled = Boolean(id);
   const query = useQuery('/agents/:id', {
     enabled,
@@ -45,8 +53,11 @@ export function useAgentApiById(id: string | undefined, options?: Pick<UseQueryO
     retry: options?.retry,
   });
 
+  const defaultName = t('agent.default.name');
+  const agent = useMemo(() => query.data ? hayalAgentDisplay(query.data, defaultName) : undefined,
+    [query.data, defaultName]);
   return {
-    agent: query.data,
+    agent,
     isLoading: query.isLoading,
     error: query.error,
     refetch: query.refetch,

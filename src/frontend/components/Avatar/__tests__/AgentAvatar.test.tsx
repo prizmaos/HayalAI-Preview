@@ -7,6 +7,7 @@ import { AgentEmojiAvatarSchema } from '@/shared/data/types/agent';
 import { AgentAvatar } from '../components/AgentAvatar';
 
 jest.mock('@/assets/avatars/deepseek.webp', () => 73);
+jest.mock('@/assets/hayalai-icon.png', () => 74);
 jest.mock('@cherrystudio/ui/layout', () => ({
   avatarMetrics: {
     mirror: { width: 52, height: 52 },
@@ -54,18 +55,20 @@ test.each([
   { props: { name: ' 周报助手' } },
   { props: { name: '', emoji: '   ' } },
   { props: { name: 'Developer', avatar: 'managed-file-id' } },
-])('defaults empty or unresolved avatars to static red mochi: $props', ({ props }) => {
+])('defaults empty or unresolved avatars to HayalAI branding: $props', ({ props }) => {
   act(() => {
     tree = create(<AgentAvatar {...props} />);
   });
   expect(face().bare).toBe(true);
-  expect(tree.root.findByType('cherry-ip-avatar' as never).props).toMatchObject({
-    outfit: 'mochi',
-    color: 'cherry',
-    animated: false,
-    size: 40,
-    state: 'idle',
+  expect(face().source).toBe(74);
+  expect(tree.root.findAllByType('cherry-ip-avatar' as never)).toHaveLength(0);
+});
+test('the persisted historical default mascot also uses the HayalAI mark', () => {
+  act(() => {
+    tree = create(<AgentAvatar name="HayalAI" avatar="cherry-ip:mochi:cherry" />);
   });
+  expect(face().source).toBe(74);
+  expect(tree.root.findAllByType('cherry-ip-avatar' as never)).toHaveLength(0);
 });
 
 test.each([
@@ -148,16 +151,16 @@ test('renders Cherry IP presets statically by default at full size and degrades 
   });
 });
 
-test('detail variant defaults to animated bare presentation at Profile size', () => {
+test('detail variant animates an explicitly chosen preset at Profile size', () => {
   act(() => {
-    tree = create(<AgentAvatar name="Detail Bot" variant="detail" />);
+    tree = create(<AgentAvatar name="Detail Bot" avatar="cherry-ip:whale:cobalt" variant="detail" />);
   });
 
   expect(face().bare).toBe(true);
   expect(face().size).toBe(96);
   expect(tree.root.findByType('cherry-ip-avatar' as never).props).toMatchObject({
-    outfit: 'mochi',
-    color: 'cherry',
+    outfit: 'whale',
+    color: 'cobalt',
     animated: true,
     size: 96,
   });
@@ -169,7 +172,7 @@ test('mirror variant triggers playful tap reactions while letting live cherrySta
 
   try {
     act(() => {
-      tree = create(<AgentAvatar name="Mirror Bot" onPress={onPress} variant="mirror" />);
+      tree = create(<AgentAvatar name="Mirror Bot" avatar="cherry-ip:whale:cobalt" onPress={onPress} variant="mirror" />);
     });
 
     const mirror = tree.root.findByType('avatar-mirror' as never);
@@ -180,8 +183,8 @@ test('mirror variant triggers playful tap reactions while letting live cherrySta
       width: 52,
     });
     expect(tree.root.findByType('cherry-ip-avatar' as never).props).toMatchObject({
-      outfit: 'mochi',
-      color: 'cherry',
+      outfit: 'whale',
+      color: 'cobalt',
       animated: true,
       reactionTrigger: 0,
       state: 'idle',
@@ -195,7 +198,7 @@ test('mirror variant triggers playful tap reactions while letting live cherrySta
 
     act(() => {
       tree.update(
-        <AgentAvatar cherryState="thinking" name="Mirror Bot" onPress={onPress} variant="mirror" />,
+        <AgentAvatar cherryState="thinking" name="Mirror Bot" avatar="cherry-ip:whale:cobalt" onPress={onPress} variant="mirror" />,
       );
     });
     expect(tree.root.findByType('avatar-mirror' as never).props.active).toBe(true);
@@ -207,6 +210,7 @@ test('mirror variant triggers playful tap reactions while letting live cherrySta
           animated={false}
           cherryState="thinking"
           name="Mirror Bot"
+          avatar="cherry-ip:whale:cobalt"
           onPress={onPress}
           variant="mirror"
         />,

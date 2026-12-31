@@ -13,6 +13,7 @@ import { memo, type ReactNode, useCallback, useMemo, useState } from 'react';
 import { resolveAgentFallbackArtwork } from '@/shared/data/types/agentAvatar';
 
 const DEEPSEEK_AVATAR_IMAGE = require('@/assets/avatars/deepseek.webp');
+const HAYALAI_AVATAR_IMAGE = require('@/assets/hayalai-icon.png');
 const AGENT_AVATAR_SIZE = 40;
 const MIRROR_VECTOR_SCALE = 1.12;
 const PLAYFUL_TAP_STATES: readonly CherryIpState[] = [
@@ -130,7 +131,7 @@ function AgentMirrorAvatar({
 /**
  * Unified Agent avatar supporting three placements (`list`, `detail`, `mirror`):
  * resolved image, bundled image, Cherry IP preset, configured emoji, or the
- * empty-avatar fallback (red mochi). Rendered without neutral background fills.
+ * empty-avatar fallback (HayalAI mark). Rendered without neutral background fills.
  */
 export const AgentAvatar = memo(function AgentAvatar({
   accessibilityLabel,
@@ -155,11 +156,20 @@ export const AgentAvatar = memo(function AgentAvatar({
     () => (uri ? undefined : resolveAgentFallbackArtwork({ avatar, emoji })),
     [avatar, emoji, uri],
   );
-  const builtInImage = fallbackArtwork?.kind === 'builtin' ? DEEPSEEK_AVATAR_IMAGE : undefined;
+  // The historical default mascot is an application-brand fallback, not a user's photo.
+  const isHayalDefault =
+    fallbackArtwork?.kind === 'cherryIp' &&
+    fallbackArtwork.outfit === 'mochi' &&
+    fallbackArtwork.color === 'cherry';
+  const builtInImage = isHayalDefault
+    ? HAYALAI_AVATAR_IMAGE
+    : fallbackArtwork?.kind === 'builtin'
+      ? DEEPSEEK_AVATAR_IMAGE
+      : undefined;
   const source = useMemo(() => (uri ? { uri } : builtInImage), [builtInImage, uri]);
   const avatarEmoji = fallbackArtwork?.kind === 'emoji' ? fallbackArtwork.value : undefined;
   const cherrySpec =
-    fallbackArtwork?.kind === 'cherryIp'
+    !isHayalDefault && fallbackArtwork?.kind === 'cherryIp'
       ? { color: fallbackArtwork.color, outfit: fallbackArtwork.outfit }
       : undefined;
 
