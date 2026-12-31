@@ -1,0 +1,52 @@
+// Inspect the real generated RN 0.88.1 task on both independent runners.
+gradle.projectsEvaluated {
+    // Included React Native and Expo plugin builds have no application project.
+    if (gradle.parent != null) return
+    def app = gradle.rootProject.findProject(':app')
+    if (app == null) throw new GradleException('Preview app project missing')
+    def task = app.tasks.findByName('createBundleReleaseJsAndAssets')
+    if (task == null || !task.class.name.contains('BundleHermesCTask'))
+        throw new GradleException('Expected React Native bundle task missing')
+    def build = app.layout.buildDirectory.get().asFile.canonicalFile
+    def expected = [
+        'generated/assets/react/release',
+        'generated/res/react/release',
+        'generated/sourcemaps/react/release',
+        'intermediates/sourcemaps/react/release',
+    ].collect { new File(build, it).canonicalFile } as Set
+    if ((task.outputs.files.files.collect { it.canonicalFile } as Set) != expected)
+        throw new GradleException('React Native declared output directories changed; refuse checkpoint')
+    if (!task.hermesEnabled.get() || task.devEnabled.get() ||
+        task.bundleAssetName.get() != 'index.android.bundle')
+        throw new GradleException('Unexpected bundle engine or development mode')
+    // Do not exclude the task from the graph: AGP maps its generated-res
+    // Provider and may read the value only after the producer has completed.
+    def restoredSha = app.findProperty('hayalaiRestoredBundleSha')
+    if (restoredSha != null) {
+        if (System.getenv('GITHUB_ACTIONS') != 'true' ||
+            System.getenv('RUNNER_ENVIRONMENT') != 'github-hosted' ||
+            !(restoredSha ==~ /[a-f0-9]{64}/))
+            throw new GradleException('Invalid isolated checkpoint execution')
+        gradle.taskGraph.whenReady { graph ->
+            if (!graph.hasTask(task))
+                throw new GradleException('Restored producer must remain in task graph')
+        }
+        task.onlyIf('same-run verified Hermes checkpoint; keep producer in the task graph') {
+            def file = new File(build, 'generated/assets/react/release/index.android.bundle')
+            if (!file.isFile() || file.canonicalFile != file.absoluteFile)
+                throw new GradleException('Restored bundle unavailable at task execution')
+            def digest = java.security.MessageDigest.getInstance('SHA-256')
+            file.withInputStream { input ->
+                byte[] buffer = new byte[65536]
+                int n
+                while ((n = input.read(buffer)) != -1) digest.update(buffer, 0, n)
+            }
+            def actualSha = digest.digest().encodeHex().toString()
+            if (actualSha != restoredSha)
+                throw new GradleException('Restored bundle changed before producer completion')
+            println('HayalAI verified checkpoint at producer execution; bundle actions skipped')
+            return false
+        }
+    }
+    println('HayalAI checked pinned release task generated output contract')
+}

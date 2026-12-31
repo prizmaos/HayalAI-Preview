@@ -1,0 +1,304 @@
+name: HayalAI independent Android preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_preview:
+        description: "Run isolated test APK build (uses GitHub Actions minutes)"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hayalai-preview-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bundle:
+    if: ${{ inputs.confirm_preview == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      manifest_sha: ${{ steps.bundle.outputs.manifest_sha }}
+      producer_attempt: ${{ steps.bundle.outputs.producer_attempt }}
+      artifact_id: ${{ steps.upload_bundle.outputs.artifact-id }}
+    env:
+      PROFILE: preview
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_NO_DOTENV: '1'
+      SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+      APK_UPDATES_ENABLED: 'false'
+      DOMESTIC_STORES_ENABLED: 'false'
+      ANYDOC_SKIP_IOS_CORE: '1'
+    steps:
+      - name: Check out selected source
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Install exact Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24.19.0'
+      - name: Run offline regressions before installing SDK or dependencies
+        run: node --experimental-strip-types --test hayalai-tests/*.test.mjs
+      - name: Install exact pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: '12.2.1'
+          run_install: false
+      - name: Install JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Reclaim unused hosted image disk before SDK setup
+        shell: bash
+        run: bash scripts/reclaimHayalAIHostedDisk.sh
+      - name: Ensure pinned Android SDK
+        shell: bash
+        run: |
+          set -eu
+          sdk="${ANDROID_HOME:?Hosted runner Android SDK is required}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$manager"
+          df -h
+          # Existing hosted SDK licenses may already be accepted. Explicit manual dispatch authorizes this build.
+          set +o pipefail
+          yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null
+          set -o pipefail
+          "$manager" --sdk_root="$sdk" --install "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+          test -s "$sdk/platforms/android-37.0/android.jar"
+      - name: Validate preview build state and resource baseline
+        id: prepare
+        shell: bash
+        run: bash scripts/buildHayalAIPreview.sh --stage prepare
+      - name: Preserve prepare resource checkpoint
+        if: ${{ !cancelled() && (steps.prepare.outcome == 'success' || steps.prepare.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: HayalAI-bundle-checkpoint-prepare-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hayalai-preview-checkpoints-${{ github.run_id }}-${{ github.run_attempt }}/prepare.txt
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Install locked pnpm dependencies
+        id: install
+        shell: bash
+        run: bash scripts/buildHayalAIPreview.sh --stage install
+      - name: Preserve install resource checkpoint
+        if: ${{ !cancelled() && (steps.install.outcome == 'success' || steps.install.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: HayalAI-bundle-checkpoint-install-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hayalai-preview-checkpoints-${{ github.run_id }}-${{ github.run_attempt }}/install.txt
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Generate Android project with Expo and verify signing plan
+        id: prebuild
+        shell: bash
+        run: bash scripts/buildHayalAIPreview.sh --stage prebuild
+      - name: Preserve prebuild resource checkpoint
+        if: ${{ !cancelled() && (steps.prebuild.outcome == 'success' || steps.prebuild.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: HayalAI-bundle-checkpoint-prebuild-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hayalai-preview-checkpoints-${{ github.run_id }}-${{ github.run_attempt }}/prebuild.txt
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Build and seal completed standalone Hermes bundle
+        id: bundle
+        shell: bash
+        run: bash scripts/buildHayalAIPreview.sh --stage bundle
+      - name: Preserve bundle resource checkpoint
+        if: ${{ !cancelled() && (steps.bundle.outcome == 'success' || steps.bundle.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: HayalAI-bundle-checkpoint-bundle-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hayalai-preview-checkpoints-${{ github.run_id }}-${{ github.run_attempt }}/bundle.txt
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Upload verified bundle and Android resource checkpoint
+        id: upload_bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: HayalAI-Metro-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hayalai-bundle-export-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 3
+      - name: Remove private test-signing state
+        if: ${{ always() && (steps.prepare.outcome == 'success' || steps.prepare.outcome == 'failure') }}
+        shell: bash
+        run: bash scripts/buildHayalAIPreview.sh --stage cleanup
+
+  preview:
+    needs: bundle
+    if: ${{ inputs.confirm_preview == true && needs.bundle.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      PROFILE: preview
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_NO_DOTENV: '1'
+      SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+      APK_UPDATES_ENABLED: 'false'
+      DOMESTIC_STORES_ENABLED: 'false'
+      ANYDOC_SKIP_IOS_CORE: '1'
+    steps:
+      - name: Check out selected source
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Validate successful bundle outputs before native setup
+        env:
+          HAYALAI_BUNDLE_SHA: ${{ needs.bundle.outputs.manifest_sha }}
+          HAYALAI_BUNDLE_ATTEMPT: ${{ needs.bundle.outputs.producer_attempt }}
+          HAYALAI_BUNDLE_ARTIFACT_ID: ${{ needs.bundle.outputs.artifact_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$HAYALAI_BUNDLE_SHA" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$HAYALAI_BUNDLE_ATTEMPT" =~ ^[1-9][0-9]{0,8}$ ]]
+          [[ "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]{0,8}$ ]]
+          (( HAYALAI_BUNDLE_ATTEMPT <= GITHUB_RUN_ATTEMPT ))
+          [[ "$HAYALAI_BUNDLE_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+      - name: Download exact same-run bundle checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.bundle.outputs.artifact_id }}
+          merge-multiple: true # one validated artifact ID; extract at the fixed restore path
+          path: ${{ runner.temp }}/hayalai-bundle-received-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Fail early on a missing or changed bundle manifest
+        env:
+          HAYALAI_BUNDLE_SHA: ${{ needs.bundle.outputs.manifest_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest="$RUNNER_TEMP/hayalai-bundle-received-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/manifest.json"
+          [[ -f "$manifest" && ! -L "$manifest" ]]
+          [[ "$(sha256sum "$manifest" | awk '{print $1}')" == "$HAYALAI_BUNDLE_SHA" ]]
+      - name: Install exact Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24.19.0'
+      - name: Run offline regressions before installing SDK or dependencies
+        run: node --experimental-strip-types --test hayalai-tests/*.test.mjs
+      - name: Install exact pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: '12.2.1'
+          run_install: false
+      - name: Install JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Reclaim unused hosted image disk before SDK setup
+        shell: bash
+        run: bash scripts/reclaimHayalAIHostedDisk.sh
+      - name: Ensure pinned Android SDK
+        shell: bash
+        run: |
+          set -eu
+          sdk="${ANDROID_HOME:?Hosted runner Android SDK is required}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$manager"
+          df -h
+          # Existing hosted SDK licenses may already be accepted. Explicit manual dispatch authorizes this build.
+          set +o pipefail
+          yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null
+          set -o pipefail
+          "$manager" --sdk_root="$sdk" --install "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+          test -s "$sdk/platforms/android-37.0/android.jar"
+      - name: Validate preview build state and resource baseline
+        id: prepare
+        shell: bash
+        run: bash scripts/buildHayalAIPreview.sh --stage prepare
+      - name: Preserve prepare resource checkpoint
+        if: ${{ !cancelled() && (steps.prepare.outcome == 'success' || steps.prepare.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: HayalAI-checkpoint-prepare-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hayalai-preview-checkpoints-${{ github.run_id }}-${{ github.run_attempt }}/prepare.txt
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Install locked pnpm dependencies
+        id: install
+        shell: bash
+        run: bash scripts/buildHayalAIPreview.sh --stage install
+      - name: Preserve install resource checkpoint
+        if: ${{ !cancelled() && (steps.install.outcome == 'success' || steps.install.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: HayalAI-checkpoint-install-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hayalai-preview-checkpoints-${{ github.run_id }}-${{ github.run_attempt }}/install.txt
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Generate Android project with Expo and verify signing plan
+        id: prebuild
+        shell: bash
+        run: bash scripts/buildHayalAIPreview.sh --stage prebuild
+      - name: Preserve prebuild resource checkpoint
+        if: ${{ !cancelled() && (steps.prebuild.outcome == 'success' || steps.prebuild.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: HayalAI-checkpoint-prebuild-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hayalai-preview-checkpoints-${{ github.run_id }}-${{ github.run_attempt }}/prebuild.txt
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Restore only checked inputs for native assembly
+        id: restore_bundle
+        env:
+          HAYALAI_BUNDLE_SHA: ${{ needs.bundle.outputs.manifest_sha }}
+          HAYALAI_BUNDLE_ATTEMPT: ${{ needs.bundle.outputs.producer_attempt }}
+        shell: bash
+        run: bash scripts/buildHayalAIPreview.sh --stage restore_bundle
+      - name: Preserve bundle restore resource checkpoint
+        if: ${{ !cancelled() && (steps.restore_bundle.outcome == 'success' || steps.restore_bundle.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: HayalAI-checkpoint-restore_bundle-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hayalai-preview-checkpoints-${{ github.run_id }}-${{ github.run_attempt }}/restore_bundle.txt
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Assemble standalone arm64 APK
+        id: assemble
+        shell: bash
+        run: bash scripts/buildHayalAIPreview.sh --stage assemble
+      - name: Preserve assemble resource checkpoint
+        if: ${{ !cancelled() && (steps.assemble.outcome == 'success' || steps.assemble.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: HayalAI-checkpoint-assemble-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hayalai-preview-checkpoints-${{ github.run_id }}-${{ github.run_attempt }}/assemble.txt
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Verify actual APK package, embedded JS, ABI and signer
+        id: verify
+        shell: bash
+        run: bash scripts/buildHayalAIPreview.sh --stage verify
+      - name: Preserve verify resource checkpoint
+        if: ${{ !cancelled() && (steps.verify.outcome == 'success' || steps.verify.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: HayalAI-checkpoint-verify-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hayalai-preview-checkpoints-${{ github.run_id }}-${{ github.run_attempt }}/verify.txt
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Save verified preview artifact (no public release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: HayalAI-preview-arm64-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: |
+            dist/hayalai-preview/HayalAI-preview-arm64.apk
+            dist/hayalai-preview/SHA256SUMS
+            dist/hayalai-preview/BUILD-REPORT.txt
+          if-no-files-found: error
+          retention-days: 7
+      - name: Remove private test-signing state
+        if: ${{ always() && (steps.prepare.outcome == 'success' || steps.prepare.outcome == 'failure') }}
+        shell: bash
+        run: bash scripts/buildHayalAIPreview.sh --stage cleanup

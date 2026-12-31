@@ -1,0 +1,9 @@
+# HayalAI — bağımsız ücretsiz alternatif onayları (Batch 15 model delta)
+- Model ayarları her bekleyen alternatifi ayrı gösterir; gerçek onay bitiş saati, kullanıcı tarafından beyan edilen ücretsiz plan ve canlı kota ölçümü olmadığı belirtilir. Ayrı veya toplu kaldırma; 5 saniyede yerel yenileme.
+- Yalnızca resmi GLM Flash ve Groq GPT-OSS için bir sonraki uygun kamuya açık metin konuşmasına tek kullanımlık onay. Her alternatifin kendi 10 dakikalık süresi vardır; ikinci sağlayıcı eklemek önceki süreyi uzatmaz. Eski onay kayıtları yeni sağlayıcı aktarımı için tekrar onay ister; devam eden işin yerel checkpoint kimliği korunur.
+- Aday, tek etkin API anahtarı kimliği ve cihazdaki kimlik bilgisi sürümüyle bağlıdır. Anahtar kasası referansı değişince eski onay geçersiz olur. Model çözümünde ve gerçek istekten hemen önce mevcut sağlayıcı/anahtar/resmi uç nokta tekrar kontrol edilir; izin geçersizse gönderim yapılmaz. Aynı anda ikinci alternatif çözüm izni açılmaz.
+- Kota yönlendirmesi önceki gibi yalnız 429 reddi ve ilk anlamlı cevaptan önce; özel kod, dosya, araç, sunucu bağlamı veya ücretli otomatik alternatif yok. Katalogtaki tüm modeller ve manuel model seçme yolu korunur.
+- Sağlayıcı planı kullanıcı beyanıdır, bağımsız canlı doğrulama değildir. Kullanıcının planı/bütçesi ayrıca sağlayıcı hesabında sıfır ücretle sınırlandırılmalıdır. Ham API anahtarı veya görev metni onay kaydında tutulmaz.
+- 128 çevrimdışı test başarılı (Batch14 121 + 7 yeni). Android native derleme, gerçek sağlayıcı çağrısı, cihaz testi yapılmadı. Bu delta Batch14'e uygulanır; ayrı derleme iş akışı deltası ile dosya-hash karşılaştırmalı birleştirilir.
+
+- Çalışan alternatif çözüm izni oturum+sağlayıcı+model+rota kimliğiyle bağlıdır; farklı/aynı anda ikinci çözüm denemesi genel ücretli izin yoluna düşemez.

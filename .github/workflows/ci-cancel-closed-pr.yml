@@ -1,0 +1,11 @@
+# HayalAI keeps the original upstream workflow in .github/upstream-workflows/ci-cancel-closed-pr.yml.
+# It is intentionally disabled; no automatic events, secrets, self-hosted runners or publication.
+name: Upstream disabled (ci-cancel-closed-pr)
+on: workflow_dispatch
+permissions: {}
+jobs:
+  disabled:
+    if: ${{ false }}
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo 'Upstream workflow is disabled in HayalAI.'
